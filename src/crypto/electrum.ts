@@ -14,7 +14,8 @@ export type ElectrumSeedType =
 
 export function detectElectrumSeedType(mnemonic: string): ElectrumSeedType {
   const normalized = mnemonic.trim().toLowerCase().split(/\s+/).join(' ')
-  const hash = hmac(sha512, ELECTRUM_SEED_PREFIX, normalized)
+  const encoder = new TextEncoder()
+  const hash = hmac(sha512, encoder.encode(ELECTRUM_SEED_PREFIX), encoder.encode(normalized))
   const hex = bytesToHex(hash)
 
   if (hex.startsWith('01')) return 'standard'
