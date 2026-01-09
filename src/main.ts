@@ -142,18 +142,23 @@ function clearMnemonicFromMemory(textarea: HTMLTextAreaElement) {
 
 document.addEventListener('DOMContentLoaded', () => {
   const mnemonicInput = document.getElementById('mnemonic') as HTMLTextAreaElement
-  const generateBtn = document.getElementById('generate') as HTMLButtonElement
   const resultsDiv = document.getElementById('results') as HTMLDivElement
+  const seedTypeRadios = document.getElementsByName('seedType')
+  const derivationRadios = document.getElementsByName('derivation')
 
-  generateBtn.addEventListener('click', () => {
+  let debounceTimer: ReturnType<typeof setTimeout>
+
+  function tryGenerate() {
     const mnemonic = mnemonicInput.value
-    const seedType = getSelectedSeedType()
-    const derivation = getSelectedDerivation()
+    const words = mnemonic.trim().split(/\s+/).filter(w => w.length > 0)
 
-    if (!mnemonic.trim()) {
-      resultsDiv.innerHTML = renderError('Please enter a mnemonic')
+    if (words.length !== 12) {
+      resultsDiv.innerHTML = ''
       return
     }
+
+    const seedType = getSelectedSeedType()
+    const derivation = getSelectedDerivation()
 
     try {
       const result = generateAddresses(mnemonic, seedType, derivation)
@@ -161,7 +166,21 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       resultsDiv.innerHTML = renderError(err instanceof Error ? err.message : String(err))
     }
-  })
+  }
+
+  function debouncedGenerate() {
+    clearTimeout(debounceTimer)
+    debounceTimer = setTimeout(tryGenerate, 300)
+  }
+
+  mnemonicInput.addEventListener('input', debouncedGenerate)
+
+  for (const radio of seedTypeRadios) {
+    radio.addEventListener('change', tryGenerate)
+  }
+  for (const radio of derivationRadios) {
+    radio.addEventListener('change', tryGenerate)
+  }
 
   resultsDiv.addEventListener('click', (e) => {
     const target = e.target as HTMLElement
