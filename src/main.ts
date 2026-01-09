@@ -1,6 +1,6 @@
 import { validateMnemonic, mnemonicToSeed, normalizeMnemonic } from './crypto/bip39'
 import { detectElectrumSeedType, electrumMnemonicToSeed } from './crypto/electrum'
-import { deriveAddresses, DERIVATION_PATHS } from './crypto/bip84'
+import { deriveAddresses, DERIVATION_PATHS, getAddressPath } from './crypto/bip84'
 import { parsePsbt, signPsbt, formatBtc } from './crypto/signing'
 import type { DerivedAddress, DerivationType } from './crypto/bip84'
 import type { ParsedPsbt } from './crypto/signing'
@@ -9,15 +9,17 @@ import QRCode from 'qrcode'
 type SeedType = 'auto' | 'bip39' | 'electrum'
 
 interface GenerationResult {
-  addresses: DerivedAddress[]
+  receiving: DerivedAddress[]
+  change: DerivedAddress[]
   seedType: 'bip39' | 'electrum'
   electrumType?: string
-  derivationBase: string
   seed: Uint8Array
 }
 
 let currentSeed: Uint8Array | null = null
-let currentParsedPsbt: ParsedPsbt | null = null
+let currentDerivation: DerivationType = 'bip84'
+let receivingCount = 5
+let changeCount = 5
 
 function getSelectedSeedType(): SeedType {
   const radios = document.getElementsByName('seedType') as NodeListOf<HTMLInputElement>
@@ -43,80 +45,63 @@ function generateAddresses(mnemonic: string, seedType: SeedType, derivation: Der
     throw new Error(`Expected 12 words, got ${words.length}`)
   }
 
-  const derivationBase = DERIVATION_PATHS[derivation].base
+  let seed: Uint8Array
+  let detectedSeedType: 'bip39' | 'electrum'
+  let electrumType: string | undefined
 
   if (seedType === 'bip39') {
     if (!validateMnemonic(normalized)) {
       throw new Error('Invalid BIP39 mnemonic (checksum failed)')
     }
-    const seed = mnemonicToSeed(normalized)
-    return {
-      addresses: deriveAddresses(seed, derivation),
-      seedType: 'bip39',
-      derivationBase,
-      seed
-    }
-  }
-
-  if (seedType === 'electrum') {
-    const electrumType = detectElectrumSeedType(normalized)
+    seed = mnemonicToSeed(normalized)
+    detectedSeedType = 'bip39'
+  } else if (seedType === 'electrum') {
+    electrumType = detectElectrumSeedType(normalized) || undefined
     if (!electrumType) {
       throw new Error('Not a valid Electrum seed (version prefix not recognized)')
     }
-    const seed = electrumMnemonicToSeed(normalized)
-    return {
-      addresses: deriveAddresses(seed, derivation),
-      seedType: 'electrum',
-      electrumType,
-      derivationBase,
-      seed
+    seed = electrumMnemonicToSeed(normalized)
+    detectedSeedType = 'electrum'
+  } else {
+    // Auto-detect
+    const isBip39Valid = validateMnemonic(normalized)
+    electrumType = detectElectrumSeedType(normalized) || undefined
+
+    if (isBip39Valid) {
+      seed = mnemonicToSeed(normalized)
+      detectedSeedType = 'bip39'
+    } else if (electrumType) {
+      seed = electrumMnemonicToSeed(normalized)
+      detectedSeedType = 'electrum'
+    } else {
+      throw new Error('Could not identify seed format.')
     }
   }
 
-  // Auto-detect seed format
-  const isBip39Valid = validateMnemonic(normalized)
-  const electrumType = detectElectrumSeedType(normalized)
-
-  if (isBip39Valid) {
-    const seed = mnemonicToSeed(normalized)
-    return {
-      addresses: deriveAddresses(seed, derivation),
-      seedType: 'bip39',
-      derivationBase,
-      seed
-    }
+  return {
+    receiving: deriveAddresses(seed, derivation, 0, receivingCount),
+    change: deriveAddresses(seed, derivation, 1, changeCount),
+    seedType: detectedSeedType,
+    electrumType,
+    seed
   }
-
-  if (electrumType) {
-    const seed = electrumMnemonicToSeed(normalized)
-    return {
-      addresses: deriveAddresses(seed, derivation),
-      seedType: 'electrum',
-      electrumType,
-      derivationBase,
-      seed
-    }
-  }
-
-  throw new Error(
-    'Could not identify seed format. Not a valid BIP39 mnemonic and not a recognized Electrum seed.'
-  )
 }
 
-function renderResults(result: GenerationResult): string {
-  const typeLabel = result.seedType === 'electrum'
-    ? `Electrum (${result.electrumType})`
-    : 'BIP39'
-
+function renderAddressList(
+  addresses: DerivedAddress[],
+  title: string,
+  chainPath: string,
+  showMoreId: string
+): string {
   let html = `
     <div class="result-header">
-      Addresses - ${typeLabel}
-      <span class="derivation-path">${result.derivationBase}/x</span>
+      ${title}
+      <span class="derivation-path">${chainPath}/x</span>
     </div>
     <ul class="address-list">
   `
 
-  for (const addr of result.addresses) {
+  for (const addr of addresses) {
     html += `
       <li class="address-item">
         <span class="address-index">${addr.index}:</span>
@@ -126,7 +111,40 @@ function renderResults(result: GenerationResult): string {
     `
   }
 
-  html += '</ul>'
+  html += `
+    </ul>
+    <button class="show-more-btn" id="${showMoreId}">Show 5 more</button>
+  `
+
+  return html
+}
+
+function renderResults(result: GenerationResult, derivation: DerivationType): string {
+  const typeLabel = result.seedType === 'electrum'
+    ? `Electrum (${result.electrumType})`
+    : 'BIP39'
+
+  const basePath = DERIVATION_PATHS[derivation].base
+
+  let html = `<div class="seed-info">Seed type: ${typeLabel}</div>`
+
+  html += `<div class="address-section">`
+  html += renderAddressList(
+    result.receiving,
+    'Receiving Addresses',
+    `${basePath}/0`,
+    'show-more-receiving'
+  )
+  html += `</div>`
+
+  html += `<div class="address-section">`
+  html += renderAddressList(
+    result.change,
+    'Change Addresses',
+    `${basePath}/1`,
+    'show-more-change'
+  )
+  html += `</div>`
 
   return html
 }
@@ -155,9 +173,22 @@ function renderTxSummary(parsed: ParsedPsbt): string {
   html += '<h3>Outputs</h3><div class="tx-outputs">'
   for (const output of parsed.outputs) {
     const addr = output.address ? shortenAddress(output.address) : 'unknown'
+    let label = ''
+    let cssClass = ''
+
+    if (output.isKnown) {
+      if (output.chain === 1) {
+        label = ' (change)'
+        cssClass = ' known-change'
+      } else {
+        label = ' (yours)'
+        cssClass = ' known-receiving'
+      }
+    }
+
     html += `
-      <div class="tx-item">
-        <span class="address">${addr}</span>
+      <div class="tx-item${cssClass}">
+        <span class="address">${addr}${label}</span>
         <span class="amount">${formatBtc(output.amount)}</span>
       </div>
     `
@@ -170,16 +201,27 @@ function renderTxSummary(parsed: ParsedPsbt): string {
     </div>
   `
 
+  // Warning if any output is unknown
+  const unknownOutputs = parsed.outputs.filter(o => !o.isKnown)
+  if (unknownOutputs.length > 0) {
+    const unknownAmount = unknownOutputs.reduce((sum, o) => sum + o.amount, 0n)
+    html += `
+      <div class="info" style="margin-top: 12px;">
+        Sending ${formatBtc(unknownAmount)} to external address(es).
+      </div>
+    `
+  }
+
   if (parsed.signableCount > 0) {
     html += `
       <div class="info" style="margin-top: 12px;">
-        ${parsed.signableCount} of ${parsed.inputs.length} inputs can be signed with this wallet.
+        ${parsed.signableCount} of ${parsed.inputs.length} inputs can be signed.
       </div>
     `
   } else {
     html += `
       <div class="error" style="margin-top: 12px;">
-        No inputs match addresses from this wallet. Check derivation path.
+        No inputs match this wallet. Check derivation path.
       </div>
     `
   }
@@ -242,11 +284,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const seedType = getSelectedSeedType()
-    const derivation = getSelectedDerivation()
+    currentDerivation = getSelectedDerivation()
 
     try {
-      const result = generateAddresses(mnemonic, seedType, derivation)
-      resultsDiv.innerHTML = renderResults(result)
+      const result = generateAddresses(mnemonic, seedType, currentDerivation)
+      resultsDiv.innerHTML = renderResults(result, currentDerivation)
       currentSeed = result.seed
       signingSection.classList.add('visible')
 
@@ -261,6 +303,26 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function showMoreAddresses(chain: 0 | 1) {
+    if (!currentSeed) return
+
+    if (chain === 0) {
+      receivingCount += 5
+    } else {
+      changeCount += 5
+    }
+
+    // Re-render
+    const mnemonic = mnemonicInput.value
+    const seedType = getSelectedSeedType()
+    try {
+      const result = generateAddresses(mnemonic, seedType, currentDerivation)
+      resultsDiv.innerHTML = renderResults(result, currentDerivation)
+    } catch (err) {
+      // Shouldn't happen
+    }
+  }
+
   function tryParsePsbt() {
     const psbtBase64 = psbtInput.value.trim()
 
@@ -268,15 +330,11 @@ document.addEventListener('DOMContentLoaded', () => {
       txSummaryDiv.innerHTML = ''
       signBtn.disabled = true
       signedResult.style.display = 'none'
-      currentParsedPsbt = null
       return
     }
 
-    const derivation = getSelectedDerivation()
-
     try {
-      const parsed = parsePsbt(psbtBase64, currentSeed, derivation)
-      currentParsedPsbt = parsed
+      const parsed = parsePsbt(psbtBase64, currentSeed, currentDerivation)
       txSummaryDiv.innerHTML = renderTxSummary(parsed)
       signBtn.disabled = parsed.signableCount === 0
       signedResult.style.display = 'none'
@@ -285,7 +343,6 @@ document.addEventListener('DOMContentLoaded', () => {
         'Invalid PSBT: ' + (err instanceof Error ? err.message : String(err))
       )
       signBtn.disabled = true
-      currentParsedPsbt = null
     }
   }
 
@@ -296,10 +353,8 @@ document.addEventListener('DOMContentLoaded', () => {
       return
     }
 
-    const derivation = getSelectedDerivation()
-
     try {
-      const result = signPsbt(psbtBase64, currentSeed, derivation)
+      const result = signPsbt(psbtBase64, currentSeed, currentDerivation)
       signedPsbtTextarea.value = result.signedPsbtBase64
       signedResult.style.display = 'block'
 
@@ -314,9 +369,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }).then((canvas) => {
         qrcodeDiv.appendChild(canvas)
-      }).catch((err) => {
-        console.error('QR generation failed:', err)
-        qrcodeDiv.innerHTML = '<p style="color: #f88;">QR code too large for this transaction</p>'
+      }).catch(() => {
+        qrcodeDiv.innerHTML = '<p style="color: #f88;">QR code too large</p>'
       })
     } catch (err) {
       txSummaryDiv.innerHTML += renderError(
@@ -336,7 +390,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Event listeners
-  mnemonicInput.addEventListener('input', debouncedGenerate)
+  mnemonicInput.addEventListener('input', () => {
+    receivingCount = 5
+    changeCount = 5
+    debouncedGenerate()
+  })
   psbtInput.addEventListener('input', debouncedParsePsbt)
   signBtn.addEventListener('click', doSign)
 
@@ -345,6 +403,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   for (const radio of derivationRadios) {
     radio.addEventListener('change', () => {
+      receivingCount = 5
+      changeCount = 5
       tryGenerate()
       tryParsePsbt()
     })
@@ -352,11 +412,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
   resultsDiv.addEventListener('click', (e) => {
     const target = e.target as HTMLElement
+
     if (target.classList.contains('copy-btn')) {
       const address = target.getAttribute('data-address')
       if (address) {
         copyToClipboard(address, target as HTMLButtonElement)
       }
+    }
+
+    if (target.id === 'show-more-receiving') {
+      showMoreAddresses(0)
+    }
+    if (target.id === 'show-more-change') {
+      showMoreAddresses(1)
     }
   })
 

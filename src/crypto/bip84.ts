@@ -9,24 +9,26 @@ export interface DerivedAddress {
   address: string
 }
 
+// Base paths without the chain (0=receiving, 1=change) suffix
 export const DERIVATION_PATHS: Record<DerivationType, { base: string; description: string }> = {
   'bip84': {
-    base: "m/84'/0'/0'/0",
-    description: "BIP84 (m/84'/0'/0'/0/x)"
+    base: "m/84'/0'/0'",
+    description: "BIP84"
   },
   'electrum-segwit': {
-    base: "m/0'/0",
-    description: "Electrum SegWit (m/0'/0/x)"
+    base: "m/0'",
+    description: "Electrum SegWit"
   },
   'electrum-legacy': {
-    base: "m/0",
-    description: "Electrum Legacy (m/0/x)"
+    base: "m",
+    description: "Electrum Legacy"
   }
 }
 
 export function deriveAddresses(
   seed: Uint8Array,
   derivation: DerivationType,
+  chain: 0 | 1,  // 0 = receiving, 1 = change
   count: number = 10
 ): DerivedAddress[] {
   const master = HDKey.fromMasterSeed(seed)
@@ -34,7 +36,7 @@ export function deriveAddresses(
   const basePath = DERIVATION_PATHS[derivation].base
 
   for (let i = 0; i < count; i++) {
-    const path = `${basePath}/${i}`
+    const path = `${basePath}/${chain}/${i}`
     const child = master.derive(path)
 
     if (!child.publicKey) {
@@ -46,4 +48,8 @@ export function deriveAddresses(
   }
 
   return addresses
+}
+
+export function getAddressPath(derivation: DerivationType, chain: 0 | 1): string {
+  return `${DERIVATION_PATHS[derivation].base}/${chain}`
 }

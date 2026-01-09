@@ -10,11 +10,15 @@ export interface PsbtInput {
   amount: bigint
   canSign: boolean
   keyIndex: number | null
+  chain: 0 | 1 | null
 }
 
 export interface PsbtOutput {
   address: string | null
   amount: bigint
+  isKnown: boolean
+  chain: 0 | 1 | null  // 0 = receiving, 1 = change
+  keyIndex: number | null
 }
 
 export interface ParsedPsbt {
@@ -32,24 +36,43 @@ export interface SigningResult {
 
 const ADDRESS_SCAN_LIMIT = 100
 
+interface AddressInfo {
+  index: number
+  chain: 0 | 1
+  key: HDKey
+}
+
 function buildAddressMap(
   seed: Uint8Array,
   derivation: DerivationType
-): Map<string, { index: number; key: HDKey }> {
+): Map<string, AddressInfo> {
   const master = HDKey.fromMasterSeed(seed)
   const basePath = DERIVATION_PATHS[derivation].base
-  const map = new Map<string, { index: number; key: HDKey }>()
+  const map = new Map<string, AddressInfo>()
 
-  for (let i = 0; i < ADDRESS_SCAN_LIMIT; i++) {
-    const path = `${basePath}/${i}`
-    const child = master.derive(path)
-    if (child.publicKey) {
-      const address = pubkeyToP2WPKH(child.publicKey)
-      map.set(address, { index: i, key: child })
+  // Scan both chains (0 = receiving, 1 = change)
+  for (const chain of [0, 1] as const) {
+    for (let i = 0; i < ADDRESS_SCAN_LIMIT; i++) {
+      const path = `${basePath}/${chain}/${i}`
+      const child = master.derive(path)
+      if (child.publicKey) {
+        const address = pubkeyToP2WPKH(child.publicKey)
+        map.set(address, { index: i, chain, key: child })
+      }
     }
   }
 
   return map
+}
+
+function scriptToAddress(script: Uint8Array): string | null {
+  // P2WPKH: OP_0 <20-byte-hash>
+  if (script.length === 22 && script[0] === 0x00 && script[1] === 0x14) {
+    const hash = script.slice(2)
+    const words = bech32.toWords(hash)
+    return bech32.encode('bc', [0, ...words])
+  }
+  return null
 }
 
 export function parsePsbt(
@@ -67,18 +90,9 @@ export function parsePsbt(
     let address: string | null = null
     let amount = 0n
 
-    // Get address from witnessUtxo (for SegWit)
     if (input.witnessUtxo) {
       amount = input.witnessUtxo.amount
-      // Try to derive address from script
-      const script = input.witnessUtxo.script
-      if (script.length === 22 && script[0] === 0x00 && script[1] === 0x14) {
-        // P2WPKH: OP_0 <20-byte-hash>
-        const hash = script.slice(2)
-        // Reconstruct bc1q address from hash
-                const words = bech32.toWords(hash)
-        address = bech32.encode('bc', [0, ...words])
-      }
+      address = scriptToAddress(input.witnessUtxo.script)
     }
 
     const match = address ? addressMap.get(address) : null
@@ -88,15 +102,22 @@ export function parsePsbt(
       amount,
       canSign: match !== null,
       keyIndex: match?.index ?? null,
+      chain: match?.chain ?? null,
     })
   }
 
   const outputs: PsbtOutput[] = []
   for (let i = 0; i < tx.outputsLength; i++) {
     const output = tx.getOutput(i)
+    const address = tx.getOutputAddress(i) ?? null
+    const match = address ? addressMap.get(address) : null
+
     outputs.push({
-      address: tx.getOutputAddress(i) ?? null,
+      address,
       amount: output.amount ?? 0n,
+      isKnown: match !== null,
+      chain: match?.chain ?? null,
+      keyIndex: match?.index ?? null,
     })
   }
 
@@ -122,14 +143,9 @@ export function signPsbt(
   for (let i = 0; i < tx.inputsLength; i++) {
     const input = tx.getInput(i)
 
-    // Get address from witnessUtxo
     if (input.witnessUtxo) {
-      const script = input.witnessUtxo.script
-      if (script.length === 22 && script[0] === 0x00 && script[1] === 0x14) {
-        const hash = script.slice(2)
-                const words = bech32.toWords(hash)
-        const address = bech32.encode('bc', [0, ...words])
-
+      const address = scriptToAddress(input.witnessUtxo.script)
+      if (address) {
         const match = addressMap.get(address)
         if (match && match.key.privateKey) {
           try {
@@ -148,7 +164,6 @@ export function signPsbt(
     try {
       tx.finalizeIdx(idx)
     } catch (e) {
-      // May fail if not all required signatures present
       console.warn(`Failed to finalize input ${idx}:`, e)
     }
   }
