@@ -1,7 +1,10 @@
 import { validateMnemonic, mnemonicToSeed, normalizeMnemonic } from './crypto/bip39'
 import { detectElectrumSeedType, electrumMnemonicToSeed } from './crypto/electrum'
 import { deriveAddresses, DERIVATION_PATHS } from './crypto/bip84'
+import { parsePsbt, signPsbt, formatBtc } from './crypto/signing'
 import type { DerivedAddress, DerivationType } from './crypto/bip84'
+import type { ParsedPsbt } from './crypto/signing'
+import QRCode from 'qrcode'
 
 type SeedType = 'auto' | 'bip39' | 'electrum'
 
@@ -10,7 +13,11 @@ interface GenerationResult {
   seedType: 'bip39' | 'electrum'
   electrumType?: string
   derivationBase: string
+  seed: Uint8Array
 }
+
+let currentSeed: Uint8Array | null = null
+let currentParsedPsbt: ParsedPsbt | null = null
 
 function getSelectedSeedType(): SeedType {
   const radios = document.getElementsByName('seedType') as NodeListOf<HTMLInputElement>
@@ -46,7 +53,8 @@ function generateAddresses(mnemonic: string, seedType: SeedType, derivation: Der
     return {
       addresses: deriveAddresses(seed, derivation),
       seedType: 'bip39',
-      derivationBase
+      derivationBase,
+      seed
     }
   }
 
@@ -60,7 +68,8 @@ function generateAddresses(mnemonic: string, seedType: SeedType, derivation: Der
       addresses: deriveAddresses(seed, derivation),
       seedType: 'electrum',
       electrumType,
-      derivationBase
+      derivationBase,
+      seed
     }
   }
 
@@ -73,7 +82,8 @@ function generateAddresses(mnemonic: string, seedType: SeedType, derivation: Der
     return {
       addresses: deriveAddresses(seed, derivation),
       seedType: 'bip39',
-      derivationBase
+      derivationBase,
+      seed
     }
   }
 
@@ -83,7 +93,8 @@ function generateAddresses(mnemonic: string, seedType: SeedType, derivation: Der
       addresses: deriveAddresses(seed, derivation),
       seedType: 'electrum',
       electrumType,
-      derivationBase
+      derivationBase,
+      seed
     }
   }
 
@@ -124,6 +135,66 @@ function renderError(message: string): string {
   return `<div class="error">${message}</div>`
 }
 
+function renderTxSummary(parsed: ParsedPsbt): string {
+  let html = '<div class="tx-summary">'
+
+  html += '<h3>Inputs</h3><div class="tx-inputs">'
+  for (const input of parsed.inputs) {
+    const signable = input.canSign ? ' signable' : ''
+    const signableLabel = input.canSign ? ' (can sign)' : ''
+    const addr = input.address ? shortenAddress(input.address) : 'unknown'
+    html += `
+      <div class="tx-item${signable}">
+        <span class="address">${addr}${signableLabel}</span>
+        <span class="amount">${formatBtc(input.amount)}</span>
+      </div>
+    `
+  }
+  html += '</div>'
+
+  html += '<h3>Outputs</h3><div class="tx-outputs">'
+  for (const output of parsed.outputs) {
+    const addr = output.address ? shortenAddress(output.address) : 'unknown'
+    html += `
+      <div class="tx-item">
+        <span class="address">${addr}</span>
+        <span class="amount">${formatBtc(output.amount)}</span>
+      </div>
+    `
+  }
+  html += '</div>'
+
+  html += `
+    <div class="tx-fee">
+      <strong>Fee:</strong> ${formatBtc(parsed.fee)}
+    </div>
+  `
+
+  if (parsed.signableCount > 0) {
+    html += `
+      <div class="info" style="margin-top: 12px;">
+        ${parsed.signableCount} of ${parsed.inputs.length} inputs can be signed with this wallet.
+      </div>
+    `
+  } else {
+    html += `
+      <div class="error" style="margin-top: 12px;">
+        No inputs match addresses from this wallet. Check derivation path.
+      </div>
+    `
+  }
+
+  html += '</div>'
+  return html
+}
+
+function shortenAddress(addr: string): string {
+  if (addr.length > 20) {
+    return addr.slice(0, 10) + '...' + addr.slice(-8)
+  }
+  return addr
+}
+
 function copyToClipboard(text: string, button: HTMLButtonElement) {
   navigator.clipboard.writeText(text).then(() => {
     const original = button.textContent
@@ -146,7 +217,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const seedTypeRadios = document.getElementsByName('seedType')
   const derivationRadios = document.getElementsByName('derivation')
 
+  // Signing elements
+  const signingSection = document.getElementById('signing-section') as HTMLDivElement
+  const psbtInput = document.getElementById('psbt-input') as HTMLTextAreaElement
+  const txSummaryDiv = document.getElementById('tx-summary') as HTMLDivElement
+  const signBtn = document.getElementById('sign-btn') as HTMLButtonElement
+  const signedResult = document.getElementById('signed-result') as HTMLDivElement
+  const signedPsbtTextarea = document.getElementById('signed-psbt') as HTMLTextAreaElement
+  const copySignedBtn = document.getElementById('copy-signed') as HTMLButtonElement
+  const qrcodeDiv = document.getElementById('qrcode') as HTMLDivElement
+
   let debounceTimer: ReturnType<typeof setTimeout>
+  let psbtDebounceTimer: ReturnType<typeof setTimeout>
 
   function tryGenerate() {
     const mnemonic = mnemonicInput.value
@@ -154,6 +236,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (words.length !== 12) {
       resultsDiv.innerHTML = ''
+      signingSection.classList.remove('visible')
+      currentSeed = null
       return
     }
 
@@ -163,8 +247,81 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const result = generateAddresses(mnemonic, seedType, derivation)
       resultsDiv.innerHTML = renderResults(result)
+      currentSeed = result.seed
+      signingSection.classList.add('visible')
+
+      // Re-parse PSBT if one was entered
+      if (psbtInput.value.trim()) {
+        tryParsePsbt()
+      }
     } catch (err) {
       resultsDiv.innerHTML = renderError(err instanceof Error ? err.message : String(err))
+      signingSection.classList.remove('visible')
+      currentSeed = null
+    }
+  }
+
+  function tryParsePsbt() {
+    const psbtBase64 = psbtInput.value.trim()
+
+    if (!psbtBase64 || !currentSeed) {
+      txSummaryDiv.innerHTML = ''
+      signBtn.disabled = true
+      signedResult.style.display = 'none'
+      currentParsedPsbt = null
+      return
+    }
+
+    const derivation = getSelectedDerivation()
+
+    try {
+      const parsed = parsePsbt(psbtBase64, currentSeed, derivation)
+      currentParsedPsbt = parsed
+      txSummaryDiv.innerHTML = renderTxSummary(parsed)
+      signBtn.disabled = parsed.signableCount === 0
+      signedResult.style.display = 'none'
+    } catch (err) {
+      txSummaryDiv.innerHTML = renderError(
+        'Invalid PSBT: ' + (err instanceof Error ? err.message : String(err))
+      )
+      signBtn.disabled = true
+      currentParsedPsbt = null
+    }
+  }
+
+  function doSign() {
+    const psbtBase64 = psbtInput.value.trim()
+
+    if (!psbtBase64 || !currentSeed) {
+      return
+    }
+
+    const derivation = getSelectedDerivation()
+
+    try {
+      const result = signPsbt(psbtBase64, currentSeed, derivation)
+      signedPsbtTextarea.value = result.signedPsbtBase64
+      signedResult.style.display = 'block'
+
+      // Generate QR code
+      qrcodeDiv.innerHTML = ''
+      QRCode.toCanvas(result.signedPsbtBase64, {
+        width: 256,
+        margin: 1,
+        color: {
+          dark: '#000000',
+          light: '#ffffff'
+        }
+      }).then((canvas) => {
+        qrcodeDiv.appendChild(canvas)
+      }).catch((err) => {
+        console.error('QR generation failed:', err)
+        qrcodeDiv.innerHTML = '<p style="color: #f88;">QR code too large for this transaction</p>'
+      })
+    } catch (err) {
+      txSummaryDiv.innerHTML += renderError(
+        'Signing failed: ' + (err instanceof Error ? err.message : String(err))
+      )
     }
   }
 
@@ -173,13 +330,24 @@ document.addEventListener('DOMContentLoaded', () => {
     debounceTimer = setTimeout(tryGenerate, 300)
   }
 
+  function debouncedParsePsbt() {
+    clearTimeout(psbtDebounceTimer)
+    psbtDebounceTimer = setTimeout(tryParsePsbt, 300)
+  }
+
+  // Event listeners
   mnemonicInput.addEventListener('input', debouncedGenerate)
+  psbtInput.addEventListener('input', debouncedParsePsbt)
+  signBtn.addEventListener('click', doSign)
 
   for (const radio of seedTypeRadios) {
     radio.addEventListener('change', tryGenerate)
   }
   for (const radio of derivationRadios) {
-    radio.addEventListener('change', tryGenerate)
+    radio.addEventListener('change', () => {
+      tryGenerate()
+      tryParsePsbt()
+    })
   }
 
   resultsDiv.addEventListener('click', (e) => {
@@ -192,8 +360,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   })
 
+  copySignedBtn.addEventListener('click', () => {
+    copyToClipboard(signedPsbtTextarea.value, copySignedBtn)
+  })
+
   // Clear mnemonic when user leaves the page
   window.addEventListener('beforeunload', () => {
     clearMnemonicFromMemory(mnemonicInput)
+    currentSeed = null
   })
 })
