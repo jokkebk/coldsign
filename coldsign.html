@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';">
+  <title>Cold Sign - Offline Bitcoin Address Viewer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 20px;
+      background: #1a1a2e;
+      color: #eee;
+      min-height: 100vh;
+    }
+    h1 {
+      color: #f7931a;
+      border-bottom: 2px solid #f7931a;
+      padding-bottom: 10px;
+    }
+    .warning {
+      background: #4a1a1a;
+      border: 1px solid #f44;
+      padding: 12px;
+      border-radius: 6px;
+      margin-bottom: 20px;
+      font-size: 14px;
+    }
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: bold;
+    }
+    textarea {
+      width: 100%;
+      height: 80px;
+      padding: 12px;
+      font-size: 16px;
+      font-family: monospace;
+      border: 2px solid #333;
+      border-radius: 6px;
+      background: #0d0d1a;
+      color: #eee;
+      resize: vertical;
+    }
+    textarea:focus {
+      outline: none;
+      border-color: #f7931a;
+    }
+    .seed-type {
+      margin: 16px 0;
+      display: flex;
+      gap: 20px;
+    }
+    .seed-type label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: normal;
+      cursor: pointer;
+    }
+    button {
+      background: #f7931a;
+      color: #000;
+      border: none;
+      padding: 12px 24px;
+      font-size: 16px;
+      font-weight: bold;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    button:hover {
+      background: #ffa733;
+    }
+    button:disabled {
+      background: #666;
+      cursor: not-allowed;
+    }
+    #results {
+      margin-top: 24px;
+    }
+    .result-header {
+      background: #2a2a4e;
+      padding: 10px 14px;
+      border-radius: 6px 6px 0 0;
+      font-weight: bold;
+      border: 1px solid #444;
+      border-bottom: none;
+    }
+    .address-list {
+      background: #0d0d1a;
+      border: 1px solid #444;
+      border-radius: 0 0 6px 6px;
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+    .address-item {
+      padding: 10px 14px;
+      border-bottom: 1px solid #333;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .address-item:last-child {
+      border-bottom: none;
+    }
+    .address-index {
+      color: #888;
+      min-width: 30px;
+    }
+    .address-value {
+      font-family: monospace;
+      font-size: 14px;
+      word-break: break-all;
+      flex: 1;
+    }
+    .copy-btn {
+      background: #333;
+      color: #eee;
+      padding: 4px 10px;
+      font-size: 12px;
+      margin: 0;
+    }
+    .copy-btn:hover {
+      background: #444;
+    }
+    .error {
+      background: #4a1a1a;
+      border: 1px solid #f44;
+      padding: 12px;
+      border-radius: 6px;
+      color: #f88;
+    }
+    .info {
+      background: #1a3a4a;
+      border: 1px solid #4af;
+      padding: 12px;
+      border-radius: 6px;
+      margin-top: 12px;
+      font-size: 14px;
+    }
+    .derivation-path {
+      color: #888;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Cold Sign</h1>
+  <p class="warning">
+    This tool is for OFFLINE use only. Never enter your real seed phrase on an internet-connected device.
+  </p>
+
+  <div>
+    <label for="mnemonic">Enter 12-word mnemonic:</label>
+    <textarea id="mnemonic" placeholder="word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+  </div>
+
+  <div class="seed-type">
+    <label><input type="radio" name="seedType" value="auto" checked> Auto-detect</label>
+    <label><input type="radio" name="seedType" value="bip39"> BIP39</label>
+    <label><input type="radio" name="seedType" value="electrum"> Electrum</label>
+  </div>
+
+  <button id="generate">Generate Addresses</button>
+
+  <div id="results"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
