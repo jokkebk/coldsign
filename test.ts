@@ -1,5 +1,5 @@
 import { validateMnemonic, mnemonicToSeed } from './src/crypto/bip39'
-import { deriveAddressesBIP84 } from './src/crypto/bip84'
+import { deriveAddresses } from './src/crypto/bip84'
 
 // BIP39 test vector - the famous "abandon" mnemonic
 const testMnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
@@ -17,10 +17,10 @@ console.log(`Mnemonic valid: ${isValid}`)
 const seed = mnemonicToSeed(testMnemonic)
 console.log(`Seed (hex): ${Buffer.from(seed).toString('hex').slice(0, 64)}...`)
 
-// Derive addresses
-const addresses = deriveAddressesBIP84(seed, 3)
+// Derive addresses with BIP84
+const addresses = deriveAddresses(seed, 'bip84', 3)
 
-console.log('\nDerived addresses:')
+console.log('\nBIP84 addresses (m/84\'/0\'/0\'/0/x):')
 for (const addr of addresses) {
   const match = addr.index === 0 && addr.address === expectedAddress ? ' ✓ MATCH!' : ''
   console.log(`  ${addr.path}: ${addr.address}${match}`)

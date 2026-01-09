@@ -64,6 +64,10 @@
       font-weight: normal;
       cursor: pointer;
     }
+    .option-label {
+      font-weight: bold;
+      min-width: 100px;
+    }
     button {
       background: #f7931a;
       color: #000;
@@ -165,9 +169,17 @@
   </div>
 
   <div class="seed-type">
+    <span class="option-label">Seed format:</span>
     <label><input type="radio" name="seedType" value="auto" checked> Auto-detect</label>
     <label><input type="radio" name="seedType" value="bip39"> BIP39</label>
     <label><input type="radio" name="seedType" value="electrum"> Electrum</label>
+  </div>
+
+  <div class="seed-type">
+    <span class="option-label">Derivation:</span>
+    <label><input type="radio" name="derivation" value="bip84" checked> BIP84 (m/84'/0'/0'/0/x)</label>
+    <label><input type="radio" name="derivation" value="electrum-segwit"> Electrum SegWit (m/0'/0/x)</label>
+    <label><input type="radio" name="derivation" value="electrum-legacy"> Electrum Legacy (m/0/x)</label>
   </div>
 
   <button id="generate">Generate Addresses</button>

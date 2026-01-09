@@ -1,7 +1,7 @@
 import { validateMnemonic, mnemonicToSeed, normalizeMnemonic } from './crypto/bip39'
-import { detectElectrumSeedType, electrumMnemonicToSeed, isElectrumSeed } from './crypto/electrum'
-import { deriveAddressesBIP84, deriveAddressesElectrum } from './crypto/bip84'
-import type { DerivedAddress } from './crypto/bip84'
+import { detectElectrumSeedType, electrumMnemonicToSeed } from './crypto/electrum'
+import { deriveAddresses, DERIVATION_PATHS } from './crypto/bip84'
+import type { DerivedAddress, DerivationType } from './crypto/bip84'
 
 type SeedType = 'auto' | 'bip39' | 'electrum'
 
@@ -20,7 +20,15 @@ function getSelectedSeedType(): SeedType {
   return 'auto'
 }
 
-function generateAddresses(mnemonic: string, seedType: SeedType): GenerationResult {
+function getSelectedDerivation(): DerivationType {
+  const radios = document.getElementsByName('derivation') as NodeListOf<HTMLInputElement>
+  for (const radio of radios) {
+    if (radio.checked) return radio.value as DerivationType
+  }
+  return 'bip84'
+}
+
+function generateAddresses(mnemonic: string, seedType: SeedType, derivation: DerivationType): GenerationResult {
   const normalized = normalizeMnemonic(mnemonic)
   const words = normalized.split(' ')
 
@@ -28,15 +36,17 @@ function generateAddresses(mnemonic: string, seedType: SeedType): GenerationResu
     throw new Error(`Expected 12 words, got ${words.length}`)
   }
 
+  const derivationBase = DERIVATION_PATHS[derivation].base
+
   if (seedType === 'bip39') {
     if (!validateMnemonic(normalized)) {
       throw new Error('Invalid BIP39 mnemonic (checksum failed)')
     }
     const seed = mnemonicToSeed(normalized)
     return {
-      addresses: deriveAddressesBIP84(seed),
+      addresses: deriveAddresses(seed, derivation),
       seedType: 'bip39',
-      derivationBase: "m/84'/0'/0'/0"
+      derivationBase
     }
   }
 
@@ -46,54 +56,34 @@ function generateAddresses(mnemonic: string, seedType: SeedType): GenerationResu
       throw new Error('Not a valid Electrum seed (version prefix not recognized)')
     }
     const seed = electrumMnemonicToSeed(normalized)
-
-    if (electrumType === 'segwit') {
-      return {
-        addresses: deriveAddressesBIP84(seed),
-        seedType: 'electrum',
-        electrumType,
-        derivationBase: "m/84'/0'/0'/0"
-      }
-    } else {
-      return {
-        addresses: deriveAddressesElectrum(seed),
-        seedType: 'electrum',
-        electrumType,
-        derivationBase: "m/0'/0"
-      }
+    return {
+      addresses: deriveAddresses(seed, derivation),
+      seedType: 'electrum',
+      electrumType,
+      derivationBase
     }
   }
 
-  // Auto-detect
+  // Auto-detect seed format
   const isBip39Valid = validateMnemonic(normalized)
   const electrumType = detectElectrumSeedType(normalized)
 
   if (isBip39Valid) {
     const seed = mnemonicToSeed(normalized)
     return {
-      addresses: deriveAddressesBIP84(seed),
+      addresses: deriveAddresses(seed, derivation),
       seedType: 'bip39',
-      derivationBase: "m/84'/0'/0'/0"
+      derivationBase
     }
   }
 
   if (electrumType) {
     const seed = electrumMnemonicToSeed(normalized)
-
-    if (electrumType === 'segwit') {
-      return {
-        addresses: deriveAddressesBIP84(seed),
-        seedType: 'electrum',
-        electrumType,
-        derivationBase: "m/84'/0'/0'/0"
-      }
-    } else {
-      return {
-        addresses: deriveAddressesElectrum(seed),
-        seedType: 'electrum',
-        electrumType,
-        derivationBase: "m/0'/0"
-      }
+    return {
+      addresses: deriveAddresses(seed, derivation),
+      seedType: 'electrum',
+      electrumType,
+      derivationBase
     }
   }
 
@@ -110,7 +100,7 @@ function renderResults(result: GenerationResult): string {
   let html = `
     <div class="result-header">
       Addresses - ${typeLabel}
-      <span class="derivation-path">${result.derivationBase}/i</span>
+      <span class="derivation-path">${result.derivationBase}/x</span>
     </div>
     <ul class="address-list">
   `
@@ -126,16 +116,6 @@ function renderResults(result: GenerationResult): string {
   }
 
   html += '</ul>'
-
-  if (result.seedType === 'electrum' && result.electrumType !== 'segwit') {
-    html += `
-      <div class="info">
-        Note: This appears to be an Electrum ${result.electrumType} seed.
-        Using Electrum's standard derivation path. If addresses don't match,
-        try forcing BIP39 mode.
-      </div>
-    `
-  }
 
   return html
 }
@@ -168,6 +148,7 @@ document.addEventListener('DOMContentLoaded', () => {
   generateBtn.addEventListener('click', () => {
     const mnemonic = mnemonicInput.value
     const seedType = getSelectedSeedType()
+    const derivation = getSelectedDerivation()
 
     if (!mnemonic.trim()) {
       resultsDiv.innerHTML = renderError('Please enter a mnemonic')
@@ -175,7 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     try {
-      const result = generateAddresses(mnemonic, seedType)
+      const result = generateAddresses(mnemonic, seedType, derivation)
       resultsDiv.innerHTML = renderResults(result)
     } catch (err) {
       resultsDiv.innerHTML = renderError(err instanceof Error ? err.message : String(err))
