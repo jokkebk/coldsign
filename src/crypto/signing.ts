@@ -149,7 +149,8 @@ export function signPsbt(
         const match = addressMap.get(address)
         if (match && match.key.privateKey) {
           try {
-            tx.signIdx(match.key, i)
+            // Use raw private key to avoid fingerprint mismatch with PSBT's bip32Derivation
+            tx.signIdx(match.key.privateKey, i)
             inputsSigned.push(i)
           } catch (e) {
             console.warn(`Failed to sign input ${i}:`, e)
