@@ -163,8 +163,6 @@ export function signPsbt(
   // Don't finalize - return PSBT with partial signatures
   // so the receiving wallet can verify and finalize
 
-  console.log(`Signed ${inputsSigned.length} of ${tx.inputsLength} inputs:`, inputsSigned)
-
   // Wipe private keys from memory
   for (const { key } of addressMap.values()) {
     key.wipePrivateData()
