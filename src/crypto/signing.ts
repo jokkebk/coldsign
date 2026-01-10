@@ -160,14 +160,10 @@ export function signPsbt(
     }
   }
 
-  // Finalize signed inputs
-  for (const idx of inputsSigned) {
-    try {
-      tx.finalizeIdx(idx)
-    } catch (e) {
-      console.warn(`Failed to finalize input ${idx}:`, e)
-    }
-  }
+  // Don't finalize - return PSBT with partial signatures
+  // so the receiving wallet can verify and finalize
+
+  console.log(`Signed ${inputsSigned.length} of ${tx.inputsLength} inputs:`, inputsSigned)
 
   // Wipe private keys from memory
   for (const { key } of addressMap.values()) {
