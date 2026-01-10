@@ -1,6 +1,6 @@
-# Cold Sign
+# ColdSign
 
-Offline Bitcoin address viewer - verifies cold wallet mnemonic generates expected BTC addresses.
+Offline Bitcoin address viewer and transaction signer - verifies cold wallet mnemonic generates expected BTC addresses.
 
 ## Commands
 

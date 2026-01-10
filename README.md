@@ -1,12 +1,15 @@
-# Cold Sign
+# ColdSign
 
-Offline Bitcoin address viewer for verifying cold wallet mnemonics generate the expected BTC addresses.
+Offline Bitcoin address viewer and transaction signer for verifying cold wallet mnemonics generate the expected BTC addresses.
 
 ## Features
 
 - **Single HTML file** - Copy to air-gapped device, no internet needed
-- **BIP39 + Electrum** - Auto-detects seed format
-- **Native SegWit** - BIP84 derivation for bc1... addresses
+- **BIP39 + Electrum** - Auto-detects seed format (BIP39, Electrum native)
+- **Multiple derivation paths** - BIP84 (m/84'/0'/0'), Electrum SegWit (m/0'/0), Electrum Legacy (m/0)
+- **PSBT signing** - Sign partially signed Bitcoin transactions offline
+- **QR codes** - Generate QR codes for addresses, zpub, and signed PSBTs
+- **zpub export** - Display and export account extended public key
 - **Audited crypto** - Uses @scure/@noble libraries (Cure53 audited)
 
 ## Usage
