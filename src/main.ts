@@ -1,6 +1,6 @@
 import { validateMnemonic, mnemonicToSeed, normalizeMnemonic } from './crypto/bip39'
 import { detectElectrumSeedType, electrumMnemonicToSeed } from './crypto/electrum'
-import { deriveAddresses, DERIVATION_PATHS, getAddressPath } from './crypto/bip84'
+import { deriveAddresses, deriveZpub, DERIVATION_PATHS, getAddressPath } from './crypto/bip84'
 import { parsePsbt, signPsbt, formatBtc } from './crypto/signing'
 import type { DerivedAddress, DerivationType } from './crypto/bip84'
 import type { ParsedPsbt } from './crypto/signing'
@@ -14,6 +14,7 @@ interface GenerationResult {
   seedType: 'bip39' | 'electrum'
   electrumType?: string
   seed: Uint8Array
+  zpub: string
 }
 
 let currentSeed: Uint8Array | null = null
@@ -83,7 +84,8 @@ function generateAddresses(mnemonic: string, seedType: SeedType, derivation: Der
     change: deriveAddresses(seed, derivation, 1, changeCount),
     seedType: detectedSeedType,
     electrumType,
-    seed
+    seed,
+    zpub: deriveZpub(seed, derivation)
   }
 }
 
@@ -106,7 +108,10 @@ function renderAddressList(
       <li class="address-item">
         <span class="address-index">${addr.index}:</span>
         <span class="address-value">${addr.address}</span>
-        <button class="copy-btn" data-address="${addr.address}">Copy</button>
+        <div class="address-actions">
+          <button class="copy-btn" data-address="${addr.address}">Copy</button>
+          <button class="qr-btn" data-qr="${addr.address}" data-label="Address ${addr.index}">QR</button>
+        </div>
       </li>
     `
   }
@@ -127,6 +132,21 @@ function renderResults(result: GenerationResult, derivation: DerivationType): st
   const basePath = DERIVATION_PATHS[derivation].base
 
   let html = `<div class="seed-info">Seed type: ${typeLabel}</div>`
+
+  // Extended public key section
+  html += `
+    <div class="zpub-section">
+      <div class="zpub-header">
+        Extended Public Key (watch-only)
+        <span class="derivation-path">${basePath}</span>
+      </div>
+      <div class="zpub-value">${result.zpub}</div>
+      <div class="zpub-actions">
+        <button class="copy-btn" data-address="${result.zpub}">Copy</button>
+        <button class="qr-btn" data-qr="${result.zpub}" data-label="Extended Public Key">QR</button>
+      </div>
+    </div>
+  `
 
   html += `<div class="address-section">`
   html += renderAddressList(
@@ -269,8 +289,41 @@ document.addEventListener('DOMContentLoaded', () => {
   const copySignedBtn = document.getElementById('copy-signed') as HTMLButtonElement
   const qrcodeDiv = document.getElementById('qrcode') as HTMLDivElement
 
+  // QR Modal elements
+  const qrModalOverlay = document.getElementById('qr-modal-overlay') as HTMLDivElement
+  const qrModalTitle = document.getElementById('qr-modal-title') as HTMLSpanElement
+  const qrModalCanvas = document.getElementById('qr-modal-canvas') as HTMLDivElement
+  const qrModalValue = document.getElementById('qr-modal-value') as HTMLDivElement
+  const qrModalClose = document.getElementById('qr-modal-close') as HTMLButtonElement
+
   let debounceTimer: ReturnType<typeof setTimeout>
   let psbtDebounceTimer: ReturnType<typeof setTimeout>
+
+  function showQrModal(value: string, label: string) {
+    qrModalTitle.textContent = label
+    qrModalValue.textContent = value
+    qrModalCanvas.innerHTML = ''
+
+    QRCode.toCanvas(value, {
+      width: 280,
+      margin: 1,
+      color: {
+        dark: '#000000',
+        light: '#ffffff'
+      }
+    }).then((canvas) => {
+      qrModalCanvas.appendChild(canvas)
+    }).catch(() => {
+      qrModalCanvas.innerHTML = '<p style="color: #f88;">QR code too large</p>'
+    })
+
+    qrModalOverlay.classList.add('visible')
+  }
+
+  function hideQrModal() {
+    qrModalOverlay.classList.remove('visible')
+    qrModalCanvas.innerHTML = ''
+  }
 
   function tryGenerate() {
     const mnemonic = mnemonicInput.value
@@ -420,11 +473,32 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
+    if (target.classList.contains('qr-btn')) {
+      const qrValue = target.getAttribute('data-qr')
+      const label = target.getAttribute('data-label') || 'QR Code'
+      if (qrValue) {
+        showQrModal(qrValue, label)
+      }
+    }
+
     if (target.id === 'show-more-receiving') {
       showMoreAddresses(0)
     }
     if (target.id === 'show-more-change') {
       showMoreAddresses(1)
+    }
+  })
+
+  // QR Modal close handlers
+  qrModalClose.addEventListener('click', hideQrModal)
+  qrModalOverlay.addEventListener('click', (e) => {
+    if (e.target === qrModalOverlay) {
+      hideQrModal()
+    }
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && qrModalOverlay.classList.contains('visible')) {
+      hideQrModal()
     }
   })
 
