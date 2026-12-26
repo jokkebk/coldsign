@@ -95,12 +95,12 @@ export function parsePsbt(
       address = scriptToAddress(input.witnessUtxo.script)
     }
 
-    const match = address ? addressMap.get(address) : null
+    const match = address ? addressMap.get(address) : undefined
     inputs.push({
       index: i,
       address,
       amount,
-      canSign: match !== null,
+      canSign: match !== undefined,
       keyIndex: match?.index ?? null,
       chain: match?.chain ?? null,
     })
@@ -110,12 +110,12 @@ export function parsePsbt(
   for (let i = 0; i < tx.outputsLength; i++) {
     const output = tx.getOutput(i)
     const address = tx.getOutputAddress(i) ?? null
-    const match = address ? addressMap.get(address) : null
+    const match = address ? addressMap.get(address) : undefined
 
     outputs.push({
       address,
       amount: output.amount ?? 0n,
-      isKnown: match !== null,
+      isKnown: match !== undefined,
       chain: match?.chain ?? null,
       keyIndex: match?.index ?? null,
     })
