@@ -113,7 +113,7 @@ function renderWallet(w: Wallet) {
   const facts = [
     `Seed type: ${SEED_LABELS[w.seedKind]}`,
     `Derivation: ${w.account.description} (${w.account.base})`,
-    `Passphrase: ${passphraseInput.value ? 'YES' : 'none'}`,
+    `Passphrase: ${passphraseInput.value ? `YES, ${passphraseInput.value.length} characters including spaces` : 'none'}`,
     `Master fingerprint: ${w.masterFingerprint}`,
   ]
   statusDiv.append(...facts.map((fact) => el('div', 'seed-info', fact)))
@@ -243,7 +243,8 @@ function renderReview(r: Review) {
       row('Leaving this wallet', formatBtc(r.totalExternal)),
       row('Returning to this wallet', formatBtc(r.totalOwn)),
       row('Network fee', formatBtc(r.fee)),
-      row('Fee rate', `about ${r.feeRate.toFixed(1)} sat/vB (${r.fee} sat)`)),
+      row('Fee rate', `about ${r.feeRate.toFixed(1)} sat/vB (${r.fee} sat)`),
+      r.notBefore ? row('Cannot confirm before', r.notBefore) : null),
     el('h3', '', 'Coins being spent'),
     el('div', 'box', ...r.inputs.map((input) =>
       el('div', 'coin',

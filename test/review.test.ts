@@ -140,6 +140,14 @@ describe('outputs', () => {
     expect(r.outputs[1]!.owner).toBeNull()
   })
 
+  test('change that a restored wallet might not find needs confirmation', () => {
+    const cautions = (index: number) =>
+      review(makePsbt({ payments: [pay(400_000n), change(599_000n, index)] })).cautions.join()
+    expect(cautions(20)).toBe('')
+    expect(cautions(21)).toContain("m/84'/0'/0'/1/21 is yours, but")
+    expect(cautions(SCAN_LIMIT - 1)).toContain('may not find it')
+  })
+
   test('must be ordinary addresses', () => {
     for (const script of [
       '6a0568656c6c6f', // OP_RETURN
@@ -182,6 +190,18 @@ describe('fees', () => {
     )
   })
 
+  test('fees hidden among own outputs need confirmation', () => {
+    const toSelf = review(makePsbt({ coins: [{ amount: 20_000n }], payments: [change(9_200n)] }))
+    expect(toSelf.cautions.join()).toContain('117.3% of the amount')
+    const padded = review(makePsbt({
+      coins: [{ amount: 70_000_000n }],
+      payments: [pay(60_000_000n), ...Array.from({ length: 300 }, () => change(1_000n)), change(8_760_000n)],
+    }))
+    expect(padded.feeRate).toBeLessThan(100)
+    expect(padded.cautions.join()).toContain('The fee is large: 0.00940000 BTC')
+    expect(padded.cautions.join()).toContain('301 outputs return')
+  })
+
   test('high and very low fees need confirmation', () => {
     const cautions = (fee: bigint, sent = 400_000n) =>
       review(makePsbt({ payments: [pay(sent), change(1_000_000n - sent - fee)] })).cautions.join()
@@ -194,6 +214,13 @@ describe('fees', () => {
 })
 
 describe('timing', () => {
+  test('a lock time in force is always shown', () => {
+    const shown = (sequence: number) =>
+      review(makePsbt({ tx: { lockTime: 980_000 }, coins: [{ input: { sequence } }] })).notBefore
+    expect(shown(0xfffffffd)).toBe('block 980000')
+    expect(shown(0xffffffff)).toBeNull()
+  })
+
   const locked = (lockTime: number, sequence = 0xfffffffd, version = 2) =>
     review(makePsbt({ tx: { lockTime, version }, coins: [{ input: { sequence } }] })).cautions.join()
 

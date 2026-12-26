@@ -36,6 +36,8 @@ export interface Review {
   readonly totalOwn: bigint
   readonly fee: bigint
   readonly feeRate: number // sat/vB, slightly underestimated
+  /** Earliest block or time for confirming, or null. */
+  readonly notBefore: string | null
   /** Unusual but possibly intended. Each needs its own confirmation. */
   readonly cautions: readonly string[]
 }
@@ -48,7 +50,10 @@ const MAX_FEE_RATE = 1000 // sat/vB
 // Needs confirmation.
 const HIGH_FEE_RATE = 100 // sat/vB
 const HIGH_FEE_PERCENT = 2n // of the amount leaving the wallet
+const HIGH_FEE = 50_000n // sat
 const DUST = 546n
+/** Default gap limit of common wallets when restoring from a seed. */
+const GAP_LIMIT = 20
 
 const LOCKTIME_IS_TIME = 500_000_000
 const SEQUENCE_FINAL = 0xffffffff
@@ -99,19 +104,28 @@ function estimatedHeight(now: number): number {
   return REF_HEIGHT + Math.floor((now / 1000 - REF_TIME) / 600)
 }
 
-function lockTimeCaution(tx: UnsignedTx, now: number): string | null {
+/** The lock time in words, or null when it has no effect. */
+function describeLockTime(tx: UnsignedTx): string | null {
   const active = tx.inputs.some((i) => i.sequence !== SEQUENCE_FINAL)
   if (tx.lockTime === 0 || !active) return null
+  return tx.lockTime >= LOCKTIME_IS_TIME
+    ? new Date(tx.lockTime * 1000).toISOString()
+    : `block ${tx.lockTime}`
+}
+
+function lockTimeCaution(tx: UnsignedTx, now: number): string | null {
+  const when = describeLockTime(tx)
+  if (!when) return null
   const DAY = 86_400
   const suffix = '. It cannot confirm before that. (Also shown if this computer\'s clock is wrong.)'
   if (tx.lockTime >= LOCKTIME_IS_TIME) {
     return tx.lockTime > now / 1000 + DAY
-      ? `Transaction is locked until ${new Date(tx.lockTime * 1000).toISOString()}${suffix}`
+      ? `Transaction is locked until ${when}${suffix}`
       : null
   }
   // Wallets normally set the current height; allow for a drifting estimate.
   return tx.lockTime > estimatedHeight(now) + 10_000
-    ? `Transaction is locked until block ${tx.lockTime}, far in the future${suffix}`
+    ? `Transaction is locked until ${when}, far in the future${suffix}`
     : null
 }
 
@@ -256,16 +270,31 @@ export function reviewPsbt(psbtText: string, wallet: Wallet, now = Date.now()): 
   if (feeRate > HIGH_FEE_RATE) {
     cautions.push(`The fee rate is high: ${feeRate.toFixed(0)} sat/vB.`)
   }
-  if (totalExternal > 0n && fee * 100n > totalExternal * HIGH_FEE_PERCENT) {
-    const percent = Number((fee * 1000n) / totalExternal) / 10
+  const sent = totalExternal || totalOwn
+  if (fee * 100n > sent * HIGH_FEE_PERCENT) {
+    const percent = Number((fee * 1000n) / sent) / 10
     cautions.push(`The fee is ${percent}% of the amount being sent.`)
   }
+  if (fee > HIGH_FEE) cautions.push(`The fee is large: ${formatBtc(fee)}.`)
   if (feeRate < 1) {
     cautions.push(`The fee rate is only ${feeRate.toFixed(2)} sat/vB; this may not confirm.`)
   }
   const externalCount = outputs.filter((o) => !o.owner).length
   if (externalCount > 1) {
     cautions.push(`This pays ${externalCount} different outputs outside your wallet.`)
+  }
+  const own = outputs.flatMap((o) => o.owner ?? [])
+  if (own.length > 1) {
+    cautions.push(`${own.length} outputs return to your wallet, which costs more in fees than one.`)
+  }
+  const highestSpent = Math.max(...inputs.map((i) => i.owner.index))
+  for (const { index, path } of own) {
+    if (index > highestSpent + GAP_LIMIT) {
+      cautions.push(
+        `Address ${path} is yours, but its number is much higher than those being spent. ` +
+          'A wallet restored from the seed may not find it by itself.',
+      )
+    }
   }
   const locked = lockTimeCaution(unsigned, now)
   if (locked) cautions.push(locked)
@@ -278,6 +307,6 @@ export function reviewPsbt(psbtText: string, wallet: Wallet, now = Date.now()): 
 
   return Object.freeze({
     wallet, psbt, unsigned, txid: txidOf(unsigned), inputs, outputs,
-    totalIn, totalExternal, totalOwn, fee, feeRate, cautions,
+    totalIn, totalExternal, totalOwn, fee, feeRate, notBefore: describeLockTime(unsigned), cautions,
   })
 }

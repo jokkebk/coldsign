@@ -35,7 +35,7 @@ describe('built page', async () => {
       'fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'RTCPeerConnection',
       'importScripts', 'import(', 'localStorage', 'sessionStorage', 'indexedDB', 'document.cookie',
       'serviceWorker', 'innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write',
-      'eval(', 'new Function', 'console.', 'window.open', 'postMessage', 'Math.random',
+      'eval(', 'new Function', 'console.', 'window.open', 'postMessage', 'Math.random', 'location',
     ]) {
       expect(html.includes(api), api).toBe(false)
     }

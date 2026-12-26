@@ -73,6 +73,16 @@ describe('signing', () => {
       .not.toContain('c0ffee00')
   })
 
+  test('drops output data that ColdSign does not use', () => {
+    const script = hex.decode('c0ffee00c0ffee00')
+    const psbt = makePsbt({
+      payments: [{ script: scriptOf(STRANGER), amount: 999_000n, output: { redeemScript: script } }],
+    })
+    expect(hex.encode(base64.decode(psbt))).toContain('c0ffee00')
+    expect(hex.encode(base64.decode(signReviewed(reviewPsbt(psbt, wallet)).psbt)))
+      .not.toContain('c0ffee00')
+  })
+
   test('fails completely when the reviewed data does not match the PSBT', () => {
     const { unsigned } = review
     const tampered: Review[] = [

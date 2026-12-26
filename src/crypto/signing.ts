@@ -19,7 +19,7 @@ export interface SignedPsbt {
  * outputs before anything is returned.
  */
 export function signReviewed(review: Review): SignedPsbt {
-  const tx = Transaction.fromPSBT(base64.decode(review.psbt), STRICT_PSBT)
+  const tx = cleanCopy(Transaction.fromPSBT(base64.decode(review.psbt), STRICT_PSBT))
   assertSameTransaction(tx, review)
 
   review.inputs.forEach((input, i) => {
@@ -31,14 +31,28 @@ export function signReviewed(review: Review): SignedPsbt {
   verifySigned(psbt, review)
 
   for (let i = 0; i < tx.inputsLength; i++) {
-    const { index, nonWitnessUtxo } = tx.getInput(i)
-    const witnessUtxo = nonWitnessUtxo!.outputs[index!]!
-    tx.updateInput(i, { witnessUtxo, nonWitnessUtxo: undefined }, true)
+    tx.updateInput(i, { nonWitnessUtxo: undefined }, true)
   }
   const compactPsbt = base64.encode(tx.toPSBT(0))
   verifySigned(compactPsbt, review)
 
   return { psbt, compactPsbt }
+}
+
+/** Only what a wallet needs to finish the transaction; no other PSBT data passes. */
+function cleanCopy(source: Transaction): Transaction {
+  const { version, lockTime } = source
+  const tx = new Transaction({ ...STRICT_PSBT, version, lockTime })
+  for (let i = 0; i < source.inputsLength; i++) {
+    const { txid, index, sequence, nonWitnessUtxo, bip32Derivation } = source.getInput(i)
+    const witnessUtxo = nonWitnessUtxo!.outputs[index!]!
+    tx.addInput({ txid, index, sequence, nonWitnessUtxo, witnessUtxo, bip32Derivation })
+  }
+  for (let i = 0; i < source.outputsLength; i++) {
+    const { script, amount, bip32Derivation } = source.getOutput(i)
+    tx.addOutput({ script, amount, bip32Derivation })
+  }
+  return tx
 }
 
 function assertSameTransaction(tx: Transaction, review: Review): void {
