@@ -1,7 +1,7 @@
 # Security
 
 What ColdSign protects against, what has been checked, and what remains your
-risk. Written in December 2026 for the version on the `hardening` branch.
+risk. Written in December 2026 for the first version after v0.1.1.
 
 > **Do not use releases v0.1.0 or v0.1.1 for signing.** They label every
 > recognised output address "(yours)", including a stranger's, and sign any fee
