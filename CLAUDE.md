@@ -5,27 +5,37 @@ Offline Bitcoin address viewer and transaction signer - verifies cold wallet mne
 ## Commands
 
 ```sh
-bun install      # Install dependencies
-bun run dev      # Dev server with hot reload
-bun run build    # Build dist/coldsign.html
-bun run test.ts  # Run BIP39 test vectors
+bun install --frozen-lockfile  # Install dependencies
+bun run dev                    # Dev server with hot reload
+bun run build                  # Build dist/coldsign.html and dist/SHA256SUMS
+bun run test                   # Type check and all tests in parallel
+bun run test:browser           # Drive the built page in headless Chrome
+bun run test:e2e               # Bitcoin Core regtest in Docker
 ```
+
+## Rules
+
+- Only published test vectors in tests and examples, never a real seed.
+- Dependencies are pinned to exact versions. A new one needs a strong reason.
+- Fail closed: anything unexpected in a PSBT is an error, not a warning.
+- No `innerHTML`, network, storage or console use in `src/`; `test/page.test.ts` checks the bundle.
+- Keep `docs/security.md` true when behaviour changes.
 
 ## Architecture
 
-Single HTML file output via Vite + vite-plugin-singlefile. Zero runtime dependencies.
+Single HTML file built by `build.ts` with Bun's bundler. The build sets a CSP with the hashes of the one script and one style.
 
-**Crypto libraries** (all audited, zero-dep):
-- `@scure/bip39` - Mnemonic handling
-- `@scure/bip32` - HD key derivation
-- `@scure/base` - bech32 encoding
-- `@noble/hashes` - SHA256, RIPEMD160
+- `src/crypto/seed.ts`, `electrum.ts` - identify and derive seeds
+- `src/crypto/wallet.ts` - accounts, addresses, ownership lookup, private keys
+- `src/crypto/review.ts` - every check on a PSBT; the only way to get something signable
+- `src/crypto/signing.ts` - signs a review and verifies the result
+- `src/crypto/tx.ts` - independent serialisation and BIP143 digest used for that check
+- `src/main.ts`, `dom.ts`, `qr.ts` - user interface
 
-## Seed Support
-
-- **BIP39**: Standard 12-word mnemonic with checksum validation
-- **Electrum native**: Auto-detected via HMAC version prefix
+Libraries: `@scure/btc-signer`, `@scure/bip32`, `@scure/bip39`, `@scure/base`, `@noble/curves`, `@noble/hashes`, `qr`.
 
 ## Derivation
 
-BIP84 path `m/84'/0'/0'/0/x` for native SegWit (bc1...) addresses.
+- BIP39: `m/84'/0'/0'`, native SegWit (bc1q...)
+- Electrum SegWit: `m/0'`, native SegWit
+- Electrum standard: `m`, legacy P2PKH (1...), view only
