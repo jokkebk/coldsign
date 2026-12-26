@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';">
-  <title>ColdSign - Offline Bitcoin Address Viewer</title>
+  <!-- CSP: inserted by build.ts -->
+  <meta name="referrer" content="no-referrer">
+  <title>ColdSign - Offline Bitcoin Signer</title>
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       max-width: 800px;
       margin: 0 auto;
       padding: 20px;
@@ -18,27 +18,23 @@
       color: #eee;
       min-height: 100vh;
     }
-    h1 {
-      color: #f7931a;
-      border-bottom: 2px solid #f7931a;
-      padding-bottom: 10px;
-    }
-    .warning {
+    h1 { color: #f7931a; border-bottom: 2px solid #f7931a; padding-bottom: 10px; }
+    h2 { color: #f7931a; margin-top: 0; font-size: 1.2em; }
+    h3 { margin: 18px 0 8px; font-size: 1em; color: #bbb; }
+    fieldset { border: none; margin: 0; padding: 0; min-width: 0; }
+    fieldset:disabled { opacity: 0.4; }
+    .warning, .error {
       background: #4a1a1a;
       border: 1px solid #f44;
       padding: 12px;
       border-radius: 6px;
-      margin-bottom: 20px;
+      margin-bottom: 12px;
       font-size: 14px;
     }
-    label {
-      display: block;
-      margin-bottom: 8px;
-      font-weight: bold;
-    }
-    textarea {
+    .error { color: #faa; }
+    .field-label { display: block; margin: 12px 0 8px; font-weight: bold; }
+    textarea, .text-input {
       width: 100%;
-      height: 80px;
       padding: 12px;
       font-size: 16px;
       font-family: monospace;
@@ -46,28 +42,12 @@
       border-radius: 6px;
       background: #0d0d1a;
       color: #eee;
-      resize: vertical;
     }
-    textarea:focus {
-      outline: none;
-      border-color: #f7931a;
-    }
-    .seed-type {
-      margin: 16px 0;
-      display: flex;
-      gap: 20px;
-    }
-    .seed-type label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-weight: normal;
-      cursor: pointer;
-    }
-    .option-label {
-      font-weight: bold;
-      min-width: 100px;
-    }
+    textarea { height: 80px; resize: vertical; }
+    textarea:focus, .text-input:focus { outline: none; border-color: #f7931a; }
+    .options { margin: 16px 0; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+    .options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    .option-label { font-weight: bold; min-width: 100px; }
     button {
       background: #f7931a;
       color: #000;
@@ -79,16 +59,34 @@
       cursor: pointer;
       margin-top: 10px;
     }
-    button:hover {
-      background: #ffa733;
+    button:hover { background: #ffa733; }
+    button:disabled { background: #666; cursor: not-allowed; }
+    button.small { background: #333; color: #eee; padding: 4px 10px; font-size: 12px; margin: 0; }
+    button.small:hover { background: #444; }
+    #status { margin-top: 24px; }
+    .seed-info, .hint { color: #aaa; font-size: 13px; margin-bottom: 4px; }
+    .derivation-path { color: #aaa; font-size: 12px; font-weight: normal; }
+    .section { margin-bottom: 20px; }
+    .box {
+      background: #0d0d1a;
+      border: 1px solid #444;
+      border-radius: 6px;
+      padding: 14px;
+      margin: 12px 0;
     }
-    button:disabled {
-      background: #666;
-      cursor: not-allowed;
+    .box.external { border-color: #f7931a; }
+    .box.own { border-color: #4a4; }
+    .box-title { font-weight: bold; margin-bottom: 10px; }
+    .mono, .mono-block, .amount, .address-value, .full-address { font-family: monospace; }
+    .mono-block {
+      font-size: 12px;
+      word-break: break-all;
+      background: #0d0d1a;
+      padding: 10px;
+      border-radius: 4px;
+      margin-bottom: 10px;
     }
-    #results {
-      margin-top: 24px;
-    }
+    .actions { display: flex; gap: 8px; margin-bottom: 8px; }
     .result-header {
       background: #2a2a4e;
       padding: 10px 14px;
@@ -102,211 +100,40 @@
       border: 1px solid #444;
       border-radius: 0 0 6px 6px;
       padding: 0;
-      margin: 0;
+      margin: 0 0 8px;
       list-style: none;
     }
     .address-item {
       padding: 10px 14px;
       border-bottom: 1px solid #333;
       display: flex;
-      justify-content: space-between;
       align-items: center;
       gap: 10px;
     }
-    .address-item:last-child {
-      border-bottom: none;
-    }
-    .address-index {
-      color: #888;
-      min-width: 30px;
-    }
-    .address-value {
-      font-family: monospace;
-      font-size: 14px;
-      word-break: break-all;
-      flex: 1;
-    }
-    .copy-btn {
-      background: #333;
-      color: #eee;
-      padding: 4px 10px;
-      font-size: 12px;
-      margin: 0;
-    }
-    .copy-btn:hover {
-      background: #444;
-    }
-    .error {
-      background: #4a1a1a;
-      border: 1px solid #f44;
-      padding: 12px;
-      border-radius: 6px;
-      color: #f88;
-    }
-    .info {
-      background: #1a3a4a;
-      border: 1px solid #4af;
-      padding: 12px;
-      border-radius: 6px;
-      margin-top: 12px;
-      font-size: 14px;
-    }
-    .derivation-path {
-      color: #888;
-      font-size: 12px;
-    }
-    .seed-info {
-      color: #888;
-      margin-bottom: 16px;
-      font-size: 14px;
-    }
-    .address-section {
-      margin-bottom: 20px;
-    }
-    .show-more-btn {
-      background: #333;
-      color: #aaa;
-      padding: 8px 16px;
-      font-size: 13px;
-      margin-top: 8px;
-    }
-    .show-more-btn:hover {
-      background: #444;
-      color: #eee;
-    }
-    .known-change {
-      color: #4af !important;
-    }
-    .known-change .address {
-      color: #4af !important;
-    }
-    .known-receiving {
-      color: #4f4 !important;
-    }
-    .known-receiving .address {
-      color: #4f4 !important;
-    }
-    /* Signing section */
-    .signing-section {
-      margin-top: 32px;
-      padding-top: 24px;
-      border-top: 2px solid #333;
-      display: none;
-    }
-    .signing-section.visible {
-      display: block;
-    }
-    .signing-section h2 {
-      color: #f7931a;
-      margin-top: 0;
-      font-size: 1.2em;
-    }
-    .tx-summary {
-      background: #0d0d1a;
-      border: 1px solid #444;
-      border-radius: 6px;
-      padding: 14px;
-      margin: 12px 0;
-    }
-    .tx-summary h3 {
-      margin: 0 0 10px 0;
-      font-size: 1em;
-      color: #aaa;
-    }
-    .tx-inputs, .tx-outputs {
-      margin: 8px 0;
-    }
-    .tx-item {
-      display: flex;
-      justify-content: space-between;
-      padding: 4px 0;
-      font-size: 14px;
-    }
-    .tx-item.signable {
-      color: #4f4;
-    }
-    .tx-item .address {
-      font-family: monospace;
-      color: #888;
-    }
-    .tx-item .amount {
-      font-family: monospace;
-    }
-    .tx-fee {
-      margin-top: 12px;
-      padding-top: 8px;
-      border-top: 1px solid #333;
-      font-size: 14px;
-    }
-    .signed-output {
-      margin-top: 16px;
-    }
-    .signed-output textarea {
-      height: 100px;
-      font-size: 12px;
-    }
-    #qrcode {
-      margin-top: 16px;
-      text-align: center;
-    }
-    #qrcode canvas {
-      border: 8px solid white;
-      border-radius: 4px;
-    }
-    /* zpub section */
-    .zpub-section {
-      background: #0d0d1a;
-      border: 1px solid #444;
-      border-radius: 6px;
-      padding: 14px;
-      margin-bottom: 20px;
-    }
-    .zpub-header {
-      font-weight: bold;
-      margin-bottom: 10px;
-    }
-    .zpub-value {
-      font-family: monospace;
-      font-size: 12px;
-      word-break: break-all;
-      background: #1a1a2e;
-      padding: 10px;
-      border-radius: 4px;
-      margin-bottom: 10px;
-    }
-    .zpub-actions {
-      display: flex;
-      gap: 8px;
-    }
-    .address-actions {
-      display: flex;
-      gap: 6px;
-    }
-    .qr-btn {
-      background: #2a4a6a;
-      color: #eee;
-      padding: 4px 10px;
-      font-size: 12px;
-      margin: 0;
-    }
-    .qr-btn:hover {
-      background: #3a5a7a;
-    }
-    /* QR Modal */
+    .address-item:last-child { border-bottom: none; }
+    .address-index { color: #aaa; min-width: 30px; }
+    .address-value { font-size: 14px; word-break: break-all; flex: 1; }
+    .signing-section { margin-top: 32px; padding-top: 24px; border-top: 2px solid #333; }
+    .amount { font-size: 20px; font-weight: bold; }
+    .full-address { font-size: 18px; margin: 6px 0; line-height: 1.6; }
+    .full-address span { display: inline-block; margin-right: 0.6em; }
+    .full-address span:nth-child(even) { color: #f7b25a; }
+    .tx-item { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 14px; }
+    .coin { border-bottom: 1px solid #333; padding: 6px 0; word-break: break-all; }
+    .coin:last-child { border-bottom: none; }
+    .confirm { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; cursor: pointer; color: #eee; }
+    .signed-output { margin-top: 16px; }
+    .signed-output textarea { height: 100px; font-size: 12px; }
+    #signed-qr { margin-top: 16px; text-align: center; }
+    canvas { max-width: 100%; border-radius: 4px; image-rendering: pixelated; }
     .qr-modal-overlay {
-      display: none;
       position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      inset: 0;
       background: rgba(0, 0, 0, 0.85);
       z-index: 1000;
+      display: flex;
       align-items: center;
       justify-content: center;
-    }
-    .qr-modal-overlay.visible {
-      display: flex;
     }
     .qr-modal {
       background: #1a1a2e;
@@ -317,47 +144,7 @@
       width: 90%;
       text-align: center;
     }
-    .qr-modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 16px;
-    }
-    .qr-modal-title {
-      font-weight: bold;
-      font-size: 16px;
-    }
-    .qr-modal-close {
-      background: #333;
-      color: #eee;
-      border: none;
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      cursor: pointer;
-      font-size: 18px;
-      margin: 0;
-      padding: 0;
-    }
-    .qr-modal-close:hover {
-      background: #444;
-    }
-    .qr-modal-canvas {
-      margin: 16px 0;
-    }
-    .qr-modal-canvas canvas {
-      border: 8px solid white;
-      border-radius: 4px;
-    }
-    .qr-modal-value {
-      font-family: monospace;
-      font-size: 11px;
-      word-break: break-all;
-      background: #0d0d1a;
-      padding: 10px;
-      border-radius: 4px;
-      color: #888;
-    }
+    .qr-modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; font-weight: bold; }
   </style>
 </head>
 <body>
@@ -365,60 +152,72 @@
   <p class="warning">
     This tool is for OFFLINE use only. Never enter your real seed phrase on an internet-connected device.
   </p>
+  <noscript><p class="error">ColdSign needs JavaScript.</p></noscript>
 
-  <div>
-    <label for="mnemonic">Enter 12-word mnemonic:</label>
-    <textarea id="mnemonic" placeholder="word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+  <div id="online-gate" class="error" hidden>
+    <strong>This device has a network connection.</strong>
+    Disconnect it from every network before entering a real seed phrase.
+    <label class="confirm"><input type="checkbox" id="online-ack" autocomplete="off"> <span>I am only testing, with a seed that has never held and will never hold real funds</span></label>
   </div>
 
-  <div class="seed-type">
-    <span class="option-label">Seed format:</span>
-    <label><input type="radio" name="seedType" value="auto" checked> Auto-detect</label>
-    <label><input type="radio" name="seedType" value="bip39"> BIP39</label>
-    <label><input type="radio" name="seedType" value="electrum"> Electrum</label>
-  </div>
+  <fieldset id="seed-fields" disabled>
+    <label class="field-label" for="mnemonic">Seed phrase (12 to 24 words):</label>
+    <textarea id="mnemonic" placeholder="word1 word2 word3 ..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" translate="no" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" data-gramm="false"></textarea>
 
-  <div class="seed-type">
-    <span class="option-label">Derivation:</span>
-    <label><input type="radio" name="derivation" value="bip84" checked> BIP84 (m/84'/0'/0'/0/x)</label>
-    <label><input type="radio" name="derivation" value="electrum-segwit"> Electrum SegWit (m/0'/0/x)</label>
-    <label><input type="radio" name="derivation" value="electrum-legacy"> Electrum Legacy (m/0/x)</label>
-  </div>
+    <label class="field-label" for="passphrase">Passphrase / seed extension (leave empty if you never set one):</label>
+    <input type="text" id="passphrase" class="text-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" translate="no" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" data-gramm="false">
+    <div class="hint">A mistyped passphrase gives no error, only a different wallet. Check that the addresses are yours.</div>
 
+    <div class="options">
+      <span class="option-label">Seed format:</span>
+      <label><input type="radio" name="seedType" value="auto" checked> Auto-detect</label>
+      <label><input type="radio" name="seedType" value="bip39"> BIP39</label>
+      <label><input type="radio" name="seedType" value="electrum"> Electrum</label>
+    </div>
+
+    <div class="options">
+      <span class="option-label">Derivation:</span>
+      <label><input type="radio" name="derivation" value="auto" checked> Standard for the seed</label>
+      <label><input type="radio" name="derivation" value="bip84"> BIP84 (m/84'/0'/0')</label>
+      <label><input type="radio" name="derivation" value="electrum-segwit"> Electrum SegWit (m/0')</label>
+      <label><input type="radio" name="derivation" value="electrum-legacy"> Electrum Legacy (m, 1... addresses, view only)</label>
+      <label><input type="radio" name="derivation" value="coldsign-0.1-legacy"> ColdSign 0.1 "Legacy" (m, bc1... addresses)</label>
+    </div>
+
+    <button type="button" id="clear-btn">Clear everything</button>
+  </fieldset>
+
+  <div id="status"></div>
   <div id="results"></div>
 
-  <div id="signing-section" class="signing-section">
+  <div id="signing-section" class="signing-section" hidden>
     <h2>Sign Transaction</h2>
+    <label class="field-label" for="psbt-input">Paste PSBT (base64):</label>
+    <textarea id="psbt-input" placeholder="cHNidP8BAH0CAA..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" translate="no" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" data-gramm="false"></textarea>
 
-    <div>
-      <label for="psbt-input">Paste PSBT (base64):</label>
-      <textarea id="psbt-input" placeholder="cHNidP8BAH0CAA..." autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
-    </div>
+    <div id="review"></div>
+    <button type="button" id="sign-btn" disabled>Sign Transaction</button>
 
-    <div id="tx-summary"></div>
-
-    <button id="sign-btn" disabled>Sign Transaction</button>
-
-    <div id="signed-result" class="signed-output" style="display: none;">
-      <label>Signed PSBT:</label>
-      <textarea id="signed-psbt" readonly></textarea>
-      <button class="copy-btn" id="copy-signed">Copy</button>
-      <div id="qrcode"></div>
+    <div id="signed-result" class="signed-output" hidden>
+      <label class="field-label" for="signed-psbt">Signed PSBT:</label>
+      <textarea id="signed-psbt" readonly autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false" translate="no" data-lpignore="true" data-1p-ignore data-bwignore="true" data-form-type="other" data-gramm="false"></textarea>
+      <span id="signed-copy"></span>
+      <div class="hint">Before broadcasting, open this in your online wallet and check that the transaction ID, addresses and amounts are the same as above.</div>
+      <div id="signed-qr"></div>
     </div>
   </div>
 
-  <!-- QR Code Modal -->
-  <div id="qr-modal-overlay" class="qr-modal-overlay">
+  <div id="qr-modal-overlay" class="qr-modal-overlay" hidden>
     <div class="qr-modal">
       <div class="qr-modal-header">
-        <span class="qr-modal-title" id="qr-modal-title">QR Code</span>
-        <button class="qr-modal-close" id="qr-modal-close">&times;</button>
+        <span id="qr-modal-title"></span>
+        <button type="button" class="small" id="qr-modal-close">Close</button>
       </div>
-      <div class="qr-modal-canvas" id="qr-modal-canvas"></div>
-      <div class="qr-modal-value" id="qr-modal-value"></div>
+      <div id="qr-modal-canvas"></div>
+      <div class="mono-block" id="qr-modal-value"></div>
     </div>
   </div>
 
-  <script type="module" src="/src/main.ts"></script>
+  <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
